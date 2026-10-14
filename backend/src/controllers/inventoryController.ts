@@ -4,7 +4,7 @@ import { AuthenticatedRequest } from "../middleware/authMiddleware";
 
 export const updateInventory = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
 ) => {
   try {
     if (!req.userId) {
@@ -14,20 +14,55 @@ export const updateInventory = async (
       });
     }
 
-    const { productId } = req.params;
-    const { stock } = req.body;
+    // const { productId } = req.params;
+    // const { stock } = req.body;
 
-    if (!productId) {
+    // if (!productId) {
+    //   return res.status(400).json({
+    //     success: false,
+    //     message: "Product ID is required",
+    //   });
+    // }
+
+    // if (!Number.isInteger(stock) || stock < 0) {
+    //   return res.status(400).json({
+    //     success: false,
+    //     message: "Stock must be a non-negative integer",
+    //   });
+    // }
+
+    // Validate request body before reading its fields.
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
       return res.status(400).json({
         success: false,
-        message: "Product ID is required",
+        message: "Request body must be a JSON object",
       });
     }
 
-    if (!Number.isInteger(stock) || stock < 0) {
+    const { productId } = req.params;
+    const { stock } = req.body;
+
+    // Validate product ID format.
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (typeof productId !== "string" || !uuidRegex.test(productId)) {
       return res.status(400).json({
         success: false,
-        message: "Stock must be a non-negative integer",
+        message: "Invalid product ID",
+      });
+    }
+
+    // Validate stock range and type.
+    if (
+      typeof stock !== "number" ||
+      !Number.isSafeInteger(stock) ||
+      stock < 0 ||
+      stock > 1_000_000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Stock must be an integer between 0 and 1000000",
       });
     }
 

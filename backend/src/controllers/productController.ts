@@ -15,32 +15,153 @@ export const createProduct = async (
       });
     }
 
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a JSON object",
+      });
+    }
+
     const { name, description, price, categoryId, imageUrl, stock } = req.body;
 
-    if (!name || typeof name !== "string" || !name.trim()) {
+    if (typeof name !== "string" || !name.trim()) {
       return res.status(400).json({
         success: false,
         message: "Product name is required",
       });
     }
 
+    if (name.trim().length > 150) {
+      return res.status(400).json({
+        success: false,
+        message: "Product name must be between 1 and 150 characters",
+      });
+    }
+
     if (
-      price === undefined ||
-      typeof price !== "number" ||
-      !Number.isFinite(price) ||
-      price < 0
+      description !== undefined &&
+      description !== null &&
+      typeof description !== "string"
     ) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string or null",
+      });
+    }
+
+    if (typeof description === "string" && description.length > 5000) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be at most 5000 characters",
+      });
+    }
+
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
       return res.status(400).json({
         success: false,
         message: "Valid product price is required",
       });
     }
 
-    if (stock !== undefined && (!Number.isInteger(stock) || stock < 0)) {
+    if (price > 99_999_999.99) {
       return res.status(400).json({
         success: false,
-        message: "Stock must be a non-negative integer",
+        message: "Price must be between 0 and 99999999.99",
       });
+    }
+
+    // if (stock !== undefined && (!Number.isInteger(stock) || stock < 0)) {
+    //   return res.status(400).json({
+    //     success: false,
+    //     message: "Stock must be a non-negative integer",
+    //   });
+    // }
+
+    if (
+      stock !== undefined &&
+      (typeof stock !== "number" ||
+        !Number.isSafeInteger(stock) ||
+        stock < 0 ||
+        stock > 1_000_000)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Stock must be an integer between 0 and 1000000",
+      });
+    }
+
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (
+      categoryId !== undefined &&
+      categoryId !== null &&
+      (typeof categoryId !== "string" || !uuidRegex.test(categoryId))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid category ID",
+      });
+    }
+    // ***category-existence validation
+    if (typeof categoryId === "string") {
+      const { data: category, error: categoryError } = await supabase
+        .from("categories")
+        .select("id")
+        .eq("id", categoryId)
+        .maybeSingle();
+
+      if (categoryError) {
+        console.error("Category validation error:", categoryError);
+
+        return res.status(500).json({
+          success: false,
+          message: "Unable to validate product category",
+        });
+      }
+
+      if (!category) {
+        return res.status(400).json({
+          success: false,
+          message: "Category does not exist",
+        });
+      }
+    }
+    // *********Add image URL validation
+
+    if (imageUrl !== undefined && imageUrl !== null) {
+      if (typeof imageUrl !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "Image URL must be a string or null",
+        });
+      }
+
+      const trimmedImageUrl = imageUrl.trim();
+
+      if (trimmedImageUrl) {
+        try {
+          const parsedUrl = new URL(trimmedImageUrl);
+
+          if (
+            parsedUrl.protocol !== "https:" ||
+            !parsedUrl.hostname ||
+            parsedUrl.username ||
+            parsedUrl.password
+          ) {
+            return res.status(400).json({
+              success: false,
+              message:
+                "Image URL must use HTTPS and cannot contain credentials",
+            });
+          }
+        } catch {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid image URL",
+          });
+        }
+      }
     }
 
     // Find the authenticated seller's business.
@@ -67,50 +188,119 @@ export const createProduct = async (
     }
 
     // Create the product using the seller's actual business ID.
-    const { data: product, error: productError } = await supabase
-      .from("products")
-      .insert({
-        business_id: business.id,
-        category_id: categoryId || null,
-        name: name.trim(),
-        description:
-          typeof description === "string" ? description.trim() || null : null,
-        price,
-        image_url: imageUrl || null,
-      })
-      .select(
-        "id, business_id, category_id, name, description, price, image_url, created_at",
-      )
-      .single();
+    //     const { data: product, error: productError } = await supabase
+    //       .from("products")
+    //       .insert({
+    //         business_id: business.id,
+    //         category_id: categoryId || null,
+    //         name: name.trim(),
+    //         description:
+    //           typeof description === "string" ? description.trim() || null : null,
+    //         price,
+    //         // image_url: imageUrl || null,
+    //         image_url:
+    //           typeof imageUrl === "string" && imageUrl.trim()
+    //             ? imageUrl.trim()
+    //             : null,
+    //       })
+    //       .select(
+    //         "id, business_id, category_id, name, description, price, image_url, created_at",
+    //       )
+    //       .single();
 
-    if (productError) {
-      console.error("Product creation error:", productError);
+    //     if (productError) {
+    //       console.error("Product creation error:", productError);
+
+    //       return res.status(500).json({
+    //         success: false,
+    //         message: "Unable to create product",
+    //       });
+    //     }
+
+    //     // Create inventory record for the new product.
+    //     const { error: inventoryError } = await supabase.from("inventory").insert({
+    //       product_id: product.id,
+    //       stock: stock ?? 0,
+    //     });
+
+    //     if (inventoryError) {
+    //       console.error("Inventory creation error:", inventoryError);
+
+    //       // Remove the product if inventory creation fails.
+    //       await supabase
+    //         .from("products")
+    //         .delete()
+    //         .eq("id", product.id)
+    //         .eq("business_id", business.id);
+
+    //       return res.status(500).json({
+    //         success: false,
+    //         message: "Unable to create product inventory",
+    //       });
+    //     }
+
+    //     return res.status(201).json({
+    //       success: true,
+    //       message: "Product created successfully",
+    //       product,
+    //     });
+    //   } catch (error) {
+    //     console.error("Create product error:", error);
+
+    //     return res.status(500).json({
+    //       success: false,
+    //       message: "Internal server error",
+    //     });
+    //   }
+    // };
+
+    // Create the product and inventory atomically.
+    const { data: result, error: creationError } = await supabase.rpc(
+      "create_product_with_inventory_v1",
+      {
+        p_business_id: business.id,
+        p_name: name.trim(),
+        p_description:
+          typeof description === "string" ? description.trim() || null : null,
+        p_price: price,
+        p_category_id: categoryId || null,
+        p_image_url:
+          typeof imageUrl === "string" && imageUrl.trim()
+            ? imageUrl.trim()
+            : null,
+        p_stock: stock ?? 0,
+      },
+    );
+
+    if (creationError) {
+      console.error("Atomic product creation error:", creationError);
 
       return res.status(500).json({
         success: false,
-        message: "Unable to create product",
+        message: "Unable to create product and inventory",
       });
     }
 
-    // Create inventory record for the new product.
-    const { error: inventoryError } = await supabase.from("inventory").insert({
-      product_id: product.id,
-      stock: stock ?? 0,
-    });
+    // const product = result?.product;
 
-    if (inventoryError) {
-      console.error("Inventory creation error:", inventoryError);
+    // if (!product) {
+    //   console.error("Atomic creation returned no product");
 
-      // Remove the product if inventory creation fails.
-      await supabase
-        .from("products")
-        .delete()
-        .eq("id", product.id)
-        .eq("business_id", business.id);
+    //   return res.status(500).json({
+    //     success: false,
+    //     message: "Unable to create product and inventory",
+    //   });
+    // }
+
+    const product = result?.product;
+    const inventory = result?.inventory;
+
+    if (!product || !inventory || inventory.product_id !== product.id) {
+      console.error("Atomic creation returned an invalid result");
 
       return res.status(500).json({
         success: false,
-        message: "Unable to create product inventory",
+        message: "Unable to create product and inventory",
       });
     }
 
@@ -222,16 +412,65 @@ export const updateProduct = async (
       });
     }
 
-    const { productId } = req.params;
+    // const { productId } = req.params;
 
-    if (!productId) {
+    const productId = req.params.productId;
+
+    if (typeof productId !== "string" || !productId.trim()) {
       return res.status(400).json({
         success: false,
         message: "Product ID is required",
       });
     }
 
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuidRegex.test(productId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    // const { name, description, price, categoryId, imageUrl } = req.body;
+
+    // const allowedFields = [
+    //   "name",
+    //   "description",
+    //   "price",
+    //   "categoryId",
+    //   "imageUrl",
+    // ];
+
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a JSON object",
+      });
+    }
+
     const { name, description, price, categoryId, imageUrl } = req.body;
+
+    const allowedFields = [
+      "name",
+      "description",
+      "price",
+      "categoryId",
+      "imageUrl",
+    ];
+
+    const suppliedFields = Object.keys(req.body);
+
+    if (
+      suppliedFields.length === 0 ||
+      suppliedFields.some((field) => !allowedFields.includes(field))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Provide valid product fields to update",
+      });
+    }
 
     if (
       name === undefined &&
@@ -246,21 +485,109 @@ export const updateProduct = async (
       });
     }
 
-    if (name !== undefined && (typeof name !== "string" || !name.trim())) {
+    if (
+      name !== undefined &&
+      (typeof name !== "string" ||
+        name.trim().length === 0 ||
+        name.trim().length > 150)
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Product name must be a non-empty string",
+        message: "Product name must be between 1 and 150 characters",
+      });
+    }
+
+    if (
+      description !== undefined &&
+      description !== null &&
+      (typeof description !== "string" || description.length > 5000)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Description must be a string of at most 5000 characters or null",
       });
     }
 
     if (
       price !== undefined &&
-      (typeof price !== "number" || !Number.isFinite(price) || price < 0)
+      (typeof price !== "number" ||
+        !Number.isFinite(price) ||
+        price < 0 ||
+        price > 99_999_999.99)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Invalid product price",
+        message: "Price must be between 0 and 99999999.99",
       });
+    }
+
+    // const uuidRegex =
+    //   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (
+      categoryId !== undefined &&
+      categoryId !== null &&
+      (typeof categoryId !== "string" || !uuidRegex.test(categoryId))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Category ID must be a valid UUID or null",
+      });
+    }
+
+    if (typeof categoryId === "string") {
+      const { data: category, error: categoryError } = await supabase
+        .from("categories")
+        .select("id")
+        .eq("id", categoryId)
+        .maybeSingle();
+
+      if (categoryError) {
+        console.error("Category lookup failed:", categoryError);
+
+        return res.status(500).json({
+          success: false,
+          message: "Unable to validate product category",
+        });
+      }
+
+      if (!category) {
+        return res.status(400).json({
+          success: false,
+          message: "Category does not exist",
+        });
+      }
+    }
+
+    if (imageUrl !== undefined && imageUrl !== null) {
+      if (typeof imageUrl !== "string" || imageUrl.length > 2048) {
+        return res.status(400).json({
+          success: false,
+          message: "Image URL must be a valid URL string or null",
+        });
+      }
+
+      try {
+        const parsedUrl = new URL(imageUrl);
+
+        if (
+          parsedUrl.protocol !== "https:" ||
+          !parsedUrl.hostname ||
+          parsedUrl.username ||
+          parsedUrl.password
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Image URL must use HTTPS and cannot contain credentials",
+          });
+        }
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid image URL",
+        });
+      }
     }
 
     // Find seller's business
@@ -302,11 +629,12 @@ export const updateProduct = async (
     }
 
     if (categoryId !== undefined) {
-      updateData.category_id = categoryId || null;
+      updateData.category_id = categoryId;
     }
 
     if (imageUrl !== undefined) {
-      updateData.image_url = imageUrl || null;
+      updateData.image_url =
+        typeof imageUrl === "string" ? imageUrl.trim() || null : null;
     }
 
     const { data: product, error: productError } = await supabase
@@ -364,12 +692,24 @@ export const deleteProduct = async (
       });
     }
 
-    const { productId } = req.params;
+    // const { productId } = req.params;
 
-    if (!productId) {
+    const productId = req.params.productId;
+
+    if (typeof productId !== "string" || !productId.trim()) {
       return res.status(400).json({
         success: false,
         message: "Product ID is required",
+      });
+    }
+
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuidRegex.test(productId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
       });
     }
 
@@ -615,10 +955,7 @@ export const getAllProducts = async (req: Request, res: Response) => {
 
 // price comparison
 
-export const getPriceComparison = async (
-  req: Request,
-  res: Response
-) => {
+export const getPriceComparison = async (req: Request, res: Response) => {
   try {
     const { search, categoryId, city, inStock } = req.query;
 
@@ -632,7 +969,8 @@ export const getPriceComparison = async (
 
     let query = supabase
       .from("products")
-      .select(`
+      .select(
+        `
         id,
         business_id,
         category_id,
@@ -652,7 +990,8 @@ export const getPriceComparison = async (
         inventory (
           stock
         )
-      `)
+      `,
+      )
       .ilike("name", `%${search.trim()}%`);
 
     // Optional category filter
@@ -698,10 +1037,7 @@ export const getPriceComparison = async (
           ? product.inventory[0]
           : product.inventory;
 
-        return (
-          typeof inventory?.stock === "number" &&
-          inventory.stock > 0
-        );
+        return typeof inventory?.stock === "number" && inventory.stock > 0;
       });
     }
 
@@ -747,18 +1083,22 @@ export const getPriceComparison = async (
   }
 };
 
-
 // *****
 
-
-export const discoverNearbyProducts = async (
-  req: Request,
-  res: Response
-) => {
+export const discoverNearbyProducts = async (req: Request, res: Response) => {
   try {
-    const { search, customerLat, customerLng, radiusKm } = req.query;
+    const {
+      search,
+      customerLat,
+      customerLng,
+      radiusKm,
+      categoryId,
+      inStock,
+      sortBy,
+      page,
+      limit,
+    } = req.query;
 
-    // Validate required search and location parameters
     if (
       typeof search !== "string" ||
       !search.trim() ||
@@ -774,6 +1114,8 @@ export const discoverNearbyProducts = async (
     const latitude = Number(customerLat);
     const longitude = Number(customerLng);
     const radius = radiusKm === undefined ? 5 : Number(radiusKm);
+    const pageNumber = page === undefined ? 1 : Number(page);
+    const pageSize = limit === undefined ? 20 : Number(limit);
 
     if (
       !Number.isFinite(latitude) ||
@@ -792,33 +1134,57 @@ export const discoverNearbyProducts = async (
       });
     }
 
-    const { data: products, error } = await supabase
-      .from("products")
-      .select(`
-        id,
-        name,
-        description,
-        price,
-        image_url,
-        business_id,
-        businesses (
-          id,
-          name,
-          city,
-          address,
-          latitude,
-          longitude
-        ),
-        inventory (
-          stock
-        )
-      `)
-      .ilike("name", `%${search.trim()}%`)
-      .order("price", { ascending: true })
-      .limit(500);
+    if (
+      !Number.isInteger(pageNumber) ||
+      pageNumber < 1 ||
+      !Number.isInteger(pageSize) ||
+      pageSize < 1 ||
+      pageSize > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Page must be >= 1 and limit must be between 1 and 100",
+      });
+    }
+
+    if (
+      categoryId !== undefined &&
+      (typeof categoryId !== "string" || !categoryId.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid category ID",
+      });
+    }
+
+    if (inStock !== undefined && inStock !== "true" && inStock !== "false") {
+      return res.status(400).json({
+        success: false,
+        message: "inStock must be true or false",
+      });
+    }
+
+    if (sortBy !== undefined && sortBy !== "price" && sortBy !== "distance") {
+      return res.status(400).json({
+        success: false,
+        message: "sortBy must be price or distance",
+      });
+    }
+
+    const { data, error } = await supabase.rpc("discover_nearby_products", {
+      p_search: search.trim(),
+      p_latitude: latitude,
+      p_longitude: longitude,
+      p_radius_km: radius,
+      p_category_id: typeof categoryId === "string" ? categoryId.trim() : null,
+      p_in_stock: inStock === "true",
+      p_sort_by: sortBy === "price" ? "price" : "distance",
+      p_page: pageNumber,
+      p_page_size: pageSize,
+    });
 
     if (error) {
-      console.error("Nearby product query error:", error);
+      console.error("Nearby product discovery RPC error:", error);
 
       return res.status(500).json({
         success: false,
@@ -826,60 +1192,7 @@ export const discoverNearbyProducts = async (
       });
     }
 
-    const results = (products || [])
-      .map((product: any) => {
-        const business = Array.isArray(product.businesses)
-          ? product.businesses[0]
-          : product.businesses;
-
-        const inventory = Array.isArray(product.inventory)
-          ? product.inventory[0]
-          : product.inventory;
-
-        if (
-          typeof business?.latitude !== "number" ||
-          typeof business?.longitude !== "number"
-        ) {
-          return null;
-        }
-
-        const distanceKm = calculateDistanceKm(
-          { latitude, longitude },
-          {
-            latitude: business.latitude,
-            longitude: business.longitude,
-          }
-        );
-
-        return {
-          productId: product.id,
-          name: product.name,
-          description: product.description,
-          price: product.price,
-          imageUrl: product.image_url,
-          stock: inventory?.stock ?? 0,
-          business: {
-            id: business.id,
-            name: business.name,
-            city: business.city,
-            address: business.address,
-          },
-          distanceKm,
-        };
-      })
-      .filter(
-        (product): product is NonNullable<typeof product> =>
-          product !== null && product.distanceKm <= radius
-      )
-      .sort((a, b) => a.distanceKm - b.distanceKm);
-
-    return res.status(200).json({
-      success: true,
-      search: search.trim(),
-      radiusKm: radius,
-      count: results.length,
-      results,
-    });
+    return res.status(200).json(data);
   } catch (error) {
     console.error("Nearby discovery error:", error);
 
@@ -889,4 +1202,3 @@ export const discoverNearbyProducts = async (
     });
   }
 };
-
