@@ -957,15 +957,172 @@ export const getAllProducts = async (req: Request, res: Response) => {
 
 export const getPriceComparison = async (req: Request, res: Response) => {
   try {
-    const { search, categoryId, city, inStock } = req.query;
+    const { search, categoryId, city, inStock, page, limit } = req.query;
 
-    // Product name/search is required for comparison
-    if (typeof search !== "string" || !search.trim()) {
+    // Validate search term
+
+    if (
+      typeof search !== "string" ||
+      !search.trim() ||
+      search.trim().length > 100
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Search term is required for price comparison",
+        message: "Search must be between 1 and 100 characters",
       });
     }
+
+    // Validate category UUID when provided
+    const UUID_REGEX =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+    if (categoryId !== undefined) {
+      if (
+        typeof categoryId !== "string" ||
+        !UUID_REGEX.test(categoryId.trim())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid category ID",
+        });
+      }
+    }
+
+    // Validate stock filter
+    if (inStock !== undefined && inStock !== "true" && inStock !== "false") {
+      return res.status(400).json({
+        success: false,
+        message: "inStock must be true or false",
+      });
+    }
+
+    // Validate city filter
+    if (
+      city !== undefined &&
+      (typeof city !== "string" || !city.trim() || city.trim().length > 100)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "City must be between 1 and 100 characters",
+      });
+    }
+
+    // Validate pagination
+    const pageNumber = page === undefined ? 1 : Number(page);
+    const pageSize = limit === undefined ? 20 : Number(limit);
+
+    if (
+      !Number.isInteger(pageNumber) ||
+      pageNumber < 1 ||
+      !Number.isInteger(pageSize) ||
+      pageSize < 1 ||
+      pageSize > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Page must be >= 1 and limit must be between 1 and 100",
+      });
+    }
+
+    // let query = supabase
+    //   .from("products")
+    //   .select(
+    //     `
+    //     id,
+    //     business_id,
+    //     category_id,
+    //     name,
+    //     description,
+    //     price,
+    //     image_url,
+    //     created_at,
+    //     businesses (
+    //       id,
+    //       name,
+    //       city,
+    //       address,
+    //       latitude,
+    //       longitude
+    //     ),
+    //     inventory (
+    //       stock
+    //     )
+    //   `,
+    //   )
+    //   .ilike("name", `%${search.trim()}%`);
+
+    // // Optional category filter
+    // if (typeof categoryId === "string" && categoryId.trim()) {
+    //   query = query.eq("category_id", categoryId.trim());
+    // }
+
+    // const { data: products, error } = await query.order("price", {
+    //   ascending: true,
+    // });
+
+    // if (error) {
+    //   console.error("Price comparison error:", error);
+
+    //   return res.status(500).json({
+    //     success: false,
+    //     message: "Unable to compare product prices",
+    //   });
+    // }
+
+    // let results = products || [];
+
+    // // Optional city filter
+    // if (typeof city === "string" && city.trim()) {
+    //   const citySearch = city.trim().toLowerCase();
+
+    //   results = results.filter((product: any) => {
+    //     const business = Array.isArray(product.businesses)
+    //       ? product.businesses[0]
+    //       : product.businesses;
+
+    //     return (
+    //       typeof business?.city === "string" &&
+    //       business.city.toLowerCase() === citySearch
+    //     );
+    //   });
+    // }
+
+    // // Optional stock filter
+    // if (inStock === "true") {
+    //   results = results.filter((product: any) => {
+    //     const inventory = Array.isArray(product.inventory)
+    //       ? product.inventory[0]
+    //       : product.inventory;
+
+    //     return typeof inventory?.stock === "number" && inventory.stock > 0;
+    //   });
+    // }
+
+    // // Convert database response into customer-friendly comparison data
+    // const comparison = results.map((product: any) => {
+    //   const business = Array.isArray(product.businesses)
+    //     ? product.businesses[0]
+    //     : product.businesses;
+
+    //   const inventory = Array.isArray(product.inventory)
+    //     ? product.inventory[0]
+    //     : product.inventory;
+
+    //   return {
+    //     productId: product.id,
+    //     productName: product.name,
+    //     price: product.price,
+    //     stock: inventory?.stock ?? 0,
+    //     business: {
+    //       id: business?.id,
+    //       name: business?.name,
+    //       city: business?.city,
+    //       address: business?.address,
+    //       latitude: business?.latitude,
+    //       longitude: business?.longitude,
+    //     },
+    //   };
+    // });
 
     let query = supabase
       .from("products")
@@ -979,7 +1136,7 @@ export const getPriceComparison = async (req: Request, res: Response) => {
         price,
         image_url,
         created_at,
-        businesses (
+        businesses!inner (
           id,
           name,
           city,
@@ -991,17 +1148,74 @@ export const getPriceComparison = async (req: Request, res: Response) => {
           stock
         )
       `,
+        { count: "exact" },
       )
       .ilike("name", `%${search.trim()}%`);
 
-    // Optional category filter
-    if (typeof categoryId === "string" && categoryId.trim()) {
+    if (typeof categoryId === "string") {
       query = query.eq("category_id", categoryId.trim());
     }
 
-    const { data: products, error } = await query.order("price", {
-      ascending: true,
-    });
+    if (typeof city === "string" && city.trim()) {
+      query = query.ilike("businesses.city", city.trim());
+    }
+
+    // if (inStock === "true") {
+    //   query = query.gt("inventory.stock", 0);
+    // }
+
+    // if (inStock === "false") {
+    //   query = query.or("stock.eq.0,stock.is.null", {
+    //     referencedTable: "inventory",
+    //   });
+    // }
+    if (inStock === "true" || inStock === "false") {
+      let inventoryQuery = supabase.from("inventory").select("product_id");
+
+      if (inStock === "true") {
+        inventoryQuery = inventoryQuery.gt("stock", 0);
+      } else {
+        inventoryQuery = inventoryQuery.eq("stock", 0);
+      }
+
+      const { data: inventoryRows, error: inventoryError } =
+        await inventoryQuery;
+
+      if (inventoryError) {
+        console.error(
+          "Price comparison inventory filter error:",
+          inventoryError,
+        );
+
+        return res.status(500).json({
+          success: false,
+          message: "Unable to filter product availability",
+        });
+      }
+
+      const productIds = (inventoryRows ?? []).map(
+        (row: { product_id: string }) => row.product_id,
+      );
+
+      if (inStock === "true" || productIds.length > 0) {
+        query = query.in("id", productIds);
+      } else {
+        // No products have zero stock.
+        query = query.eq("id", "00000000-0000-0000-0000-000000000000");
+      }
+    }
+
+    const from = (pageNumber - 1) * pageSize;
+    const to = from + pageSize - 1;
+
+    const {
+      data: products,
+      error,
+      count,
+    } = await query
+      .order("price", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to);
 
     if (error) {
       console.error("Price comparison error:", error);
@@ -1012,37 +1226,7 @@ export const getPriceComparison = async (req: Request, res: Response) => {
       });
     }
 
-    let results = products || [];
-
-    // Optional city filter
-    if (typeof city === "string" && city.trim()) {
-      const citySearch = city.trim().toLowerCase();
-
-      results = results.filter((product: any) => {
-        const business = Array.isArray(product.businesses)
-          ? product.businesses[0]
-          : product.businesses;
-
-        return (
-          typeof business?.city === "string" &&
-          business.city.toLowerCase() === citySearch
-        );
-      });
-    }
-
-    // Optional stock filter
-    if (inStock === "true") {
-      results = results.filter((product: any) => {
-        const inventory = Array.isArray(product.inventory)
-          ? product.inventory[0]
-          : product.inventory;
-
-        return typeof inventory?.stock === "number" && inventory.stock > 0;
-      });
-    }
-
-    // Convert database response into customer-friendly comparison data
-    const comparison = results.map((product: any) => {
+    const comparison = (products ?? []).map((product: any) => {
       const business = Array.isArray(product.businesses)
         ? product.businesses[0]
         : product.businesses;
@@ -1051,11 +1235,14 @@ export const getPriceComparison = async (req: Request, res: Response) => {
         ? product.inventory[0]
         : product.inventory;
 
+      const stock = inventory?.stock ?? 0;
+
       return {
         productId: product.id,
         productName: product.name,
         price: product.price,
-        stock: inventory?.stock ?? 0,
+        stock,
+        availability: stock > 0 ? "in_stock" : "out_of_stock",
         business: {
           id: business?.id,
           name: business?.name,
@@ -1067,11 +1254,26 @@ export const getPriceComparison = async (req: Request, res: Response) => {
       };
     });
 
+    // return res.status(200).json({
+    //   success: true,
+    //   search: search.trim(),
+    //   count: comparison.length,
+    //   results: comparison,
+    // });
+
     return res.status(200).json({
       success: true,
       search: search.trim(),
       count: comparison.length,
       results: comparison,
+      pagination: {
+        page: pageNumber,
+        limit: pageSize,
+        total: count ?? 0,
+        totalPages: Math.ceil((count ?? 0) / pageSize),
+        hasNextPage: pageNumber * pageSize < (count ?? 0),
+        hasPreviousPage: pageNumber > 1,
+      },
     });
   } catch (error) {
     console.error("Price comparison error:", error);
@@ -1147,14 +1349,29 @@ export const discoverNearbyProducts = async (req: Request, res: Response) => {
       });
     }
 
-    if (
-      categoryId !== undefined &&
-      (typeof categoryId !== "string" || !categoryId.trim())
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid category ID",
-      });
+    // if (
+    //   categoryId !== undefined &&
+    //   (typeof categoryId !== "string" || !categoryId.trim())
+    // ) {
+    //   return res.status(400).json({
+    //     success: false,
+    //     message: "Invalid category ID",
+    //   });
+    // }
+
+    const UUID_REGEX =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+    if (categoryId !== undefined) {
+      if (
+        typeof categoryId !== "string" ||
+        !UUID_REGEX.test(categoryId.trim())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid category ID",
+        });
+      }
     }
 
     if (inStock !== undefined && inStock !== "true" && inStock !== "false") {

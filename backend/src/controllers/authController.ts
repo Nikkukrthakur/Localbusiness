@@ -5,17 +5,65 @@ export const register = async (req: Request, res: Response) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
+    const allowedFields = new Set(["name", "email", "password"]);
+
+    const unexpectedFields = Object.keys(req.body ?? {}).filter(
+      (field) => !allowedFields.has(field),
+    );
+
+    if (unexpectedFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Request contains unsupported fields",
+        fields: unexpectedFields,
+      });
+    }
+
+    if (
+      typeof name !== "string" ||
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !name.trim() ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         success: false,
         message: "Name, email and password are required",
       });
     }
 
-    if (typeof password !== "string" || password.length < 8) {
+    if (name.trim().length > 100) {
       return res.status(400).json({
         success: false,
-        message: "Password must be at least 8 characters",
+        message: "Name must not exceed 100 characters",
+      });
+    }
+
+    if (email.trim().length > 254) {
+      return res.status(400).json({
+        success: false,
+        message: "Email must not exceed 254 characters",
+      });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!emailRegex.test(email.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address",
+      });
+    }
+
+    if (
+      typeof password !== "string" ||
+      password.length < 8 ||
+      password.length > 128
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be between 8 and 128 characters",
       });
     }
 
@@ -57,10 +105,38 @@ export const login = async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required",
+      });
+    }
+
+    if (email.trim().length > 254) {
+      return res.status(400).json({
+        success: false,
+        message: "Email must not exceed 254 characters",
+      });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!emailRegex.test(email.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address",
+      });
+    }
+
+    if (password.length > 128) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must not exceed 128 characters",
       });
     }
 

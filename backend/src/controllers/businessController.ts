@@ -4,7 +4,7 @@ import { AuthenticatedRequest } from "../middleware/authMiddleware";
 
 export const getMyBusiness = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
 ) => {
   try {
     if (!req.userId) {
@@ -17,7 +17,7 @@ export const getMyBusiness = async (
     const { data: business, error } = await supabase
       .from("businesses")
       .select(
-        "id, owner_id, name, description, phone, address, city, latitude, longitude, image_url, created_at"
+        "id, owner_id, name, description, phone, address, city, latitude, longitude, image_url, created_at",
       )
       .eq("owner_id", req.userId)
       .maybeSingle();
@@ -55,7 +55,7 @@ export const getMyBusiness = async (
 // ***** update function (update own bussiness)
 export const updateMyBusiness = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
 ) => {
   try {
     if (!req.userId) {
@@ -76,6 +76,29 @@ export const updateMyBusiness = async (
       imageUrl,
     } = req.body;
 
+    const allowedFields = new Set([
+      "name",
+      "description",
+      "phone",
+      "address",
+      "city",
+      "latitude",
+      "longitude",
+      "imageUrl",
+    ]);
+
+    const unexpectedFields = Object.keys(req.body ?? {}).filter(
+      (field) => !allowedFields.has(field),
+    );
+
+    if (unexpectedFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Request contains unsupported fields",
+        fields: unexpectedFields,
+      });
+    }
+
     // At least one field must be provided
     if (
       name === undefined &&
@@ -94,10 +117,7 @@ export const updateMyBusiness = async (
     }
 
     // Validate string fields when provided
-    if (
-      name !== undefined &&
-      (typeof name !== "string" || !name.trim())
-    ) {
+    if (name !== undefined && (typeof name !== "string" || !name.trim())) {
       return res.status(400).json({
         success: false,
         message: "Business name must be a non-empty string",
@@ -132,26 +152,75 @@ export const updateMyBusiness = async (
       });
     }
 
-    // Validate coordinates if provided
-    if (
-      latitude !== undefined &&
-      (typeof latitude !== "number" || latitude < -90 || latitude > 90)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid latitude",
-      });
+    if (imageUrl !== undefined && imageUrl !== null) {
+      if (
+        typeof imageUrl !== "string" ||
+        imageUrl.trim().length === 0 ||
+        imageUrl.trim().length > 2048
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Image URL must be a non-empty string of at most 2048 characters",
+        });
+      }
+
+      try {
+        const parsedUrl = new URL(imageUrl.trim());
+
+        if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+          return res.status(400).json({
+            success: false,
+            message: "Image URL must use HTTP or HTTPS",
+          });
+        }
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid image URL",
+        });
+      }
     }
 
-    if (
-      longitude !== undefined &&
-      (typeof longitude !== "number" ||
+    // Validate coordinates if provided
+
+    // Validate coordinates if provided
+    if (latitude !== undefined) {
+      if (
+        typeof latitude !== "number" ||
+        !Number.isFinite(latitude) ||
+        latitude < -90 ||
+        latitude > 90
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid latitude",
+        });
+      }
+    }
+
+    if (longitude !== undefined) {
+      if (
+        typeof longitude !== "number" ||
+        !Number.isFinite(longitude) ||
         longitude < -180 ||
-        longitude > 180)
+        longitude > 180
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid longitude",
+        });
+      }
+    }
+
+    // Coordinates must be provided together
+    if (
+      (latitude !== undefined && longitude === undefined) ||
+      (latitude === undefined && longitude !== undefined)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Invalid longitude",
+        message: "Latitude and longitude must be provided together",
       });
     }
 
@@ -172,7 +241,7 @@ export const updateMyBusiness = async (
       .update(updateData)
       .eq("owner_id", req.userId)
       .select(
-        "id, owner_id, name, description, phone, address, city, latitude, longitude, image_url, created_at"
+        "id, owner_id, name, description, phone, address, city, latitude, longitude, image_url, created_at",
       )
       .maybeSingle();
 
