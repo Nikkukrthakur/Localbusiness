@@ -763,24 +763,56 @@ export const getCustomerOrderHistory = async (
       count,
     } = await supabase
       .from("orders")
+      // .select(
+      //   `
+      //     id,
+      //     business_id,
+      //     total_amount,
+      //     status,
+      //     delivery_address,
+      //     created_at,
+      //     order_items (
+      //       id,
+      //       product_id,
+      //       quantity,
+      //       price,
+      //       created_at
+      //     )
+      //   `,
+      //   { count: "exact" },
+      // )
+
       .select(
         `
-          id,
-          business_id,
-          total_amount,
-          status,
-          delivery_address,
-          created_at,
-          order_items (
-            id,
-            product_id,
-            quantity,
-            price,
-            created_at
-          )
-        `,
+    id,
+    business_id,
+    total_amount,
+    status,
+    delivery_address,
+    created_at,
+
+    businesses (
+      id,
+      name
+    ),
+
+    order_items (
+      id,
+      product_id,
+      quantity,
+      price,
+      created_at,
+
+      products (
+        id,
+        name,
+        image_url
+      )
+    )
+  `,
         { count: "exact" },
       )
+
       .eq("customer_id", req.userId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })

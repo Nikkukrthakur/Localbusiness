@@ -1,4 +1,5 @@
 import { Router } from "express";
+
 import {
   createProduct,
   getMyProducts,
@@ -6,24 +7,25 @@ import {
   deleteProduct,
   getAllProducts,
   getPriceComparison,
+  getProductById,
+  discoverNearbyProducts,
 } from "../controllers/productController";
+
 import { authenticate } from "../middleware/authMiddleware";
 import { requireRole } from "../middleware/roleMiddleware";
-import { discoverNearbyProducts } from "../controllers/productController";
 
 const router = Router();
 
 router.get("/", getAllProducts);
-
 router.get("/discover", getAllProducts);
-
 router.get("/compare", getPriceComparison);
-
 router.get("/nearby", discoverNearbyProducts);
 
-router.post("/", authenticate, requireRole("seller"), createProduct);
-
 router.get("/me", authenticate, requireRole("seller"), getMyProducts);
+
+router.get("/:productId", getProductById);
+
+router.post("/", authenticate, requireRole("seller"), createProduct);
 
 router.patch("/:productId", authenticate, requireRole("seller"), updateProduct);
 

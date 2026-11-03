@@ -953,6 +953,88 @@ export const getAllProducts = async (req: Request, res: Response) => {
   }
 };
 
+export const getProductById = async (req: Request, res: Response) => {
+  try {
+    // const { productId } = req.params;
+    const productId = req.params.productId;
+
+    if (typeof productId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    // Validate product ID
+    const UUID_REGEX =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+    if (!UUID_REGEX.test(productId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    // Fetch product with business and inventory information
+    const { data: product, error } = await supabase
+      .from("products")
+      .select(
+        `
+        id,
+        business_id,
+        category_id,
+        name,
+        description,
+        price,
+        image_url,
+        created_at,
+        businesses (
+          id,
+          name,
+          city,
+          address,
+          latitude,
+          longitude
+        ),
+        inventory (
+          stock
+        )
+      `,
+      )
+      .eq("id", productId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Get product details error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve product details",
+      });
+    }
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      product,
+    });
+  } catch (error) {
+    console.error("Get product by ID error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
 // price comparison
 
 export const getPriceComparison = async (req: Request, res: Response) => {

@@ -33,3 +33,5 @@ testDescriptionLength().catch((error: unknown) => {
   console.error("Test request failed:", error);
   process.exitCode = 1;
 });
+
+export {};

@@ -1,14 +1,13 @@
 import React from "react";
+import HomePage from "./component/HomePage";
+export const dynamic = "force-dynamic";
 
-
-const page = () => {
+const Page = () => {
   return (
     <div>
-      <div>
-        hii
-      </div>
+      <HomePage />
     </div>
   );
 };
 
-export default page;
+export default Page;

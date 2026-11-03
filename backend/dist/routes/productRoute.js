@@ -1,0 +1,17 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const productController_1 = require("../controllers/productController");
+const authMiddleware_1 = require("../middleware/authMiddleware");
+const roleMiddleware_1 = require("../middleware/roleMiddleware");
+const router = (0, express_1.Router)();
+router.get("/", productController_1.getAllProducts);
+router.get("/discover", productController_1.getAllProducts);
+router.get("/compare", productController_1.getPriceComparison);
+router.get("/nearby", productController_1.discoverNearbyProducts);
+router.get("/me", authMiddleware_1.authenticate, (0, roleMiddleware_1.requireRole)("seller"), productController_1.getMyProducts);
+router.get("/:productId", productController_1.getProductById);
+router.post("/", authMiddleware_1.authenticate, (0, roleMiddleware_1.requireRole)("seller"), productController_1.createProduct);
+router.patch("/:productId", authMiddleware_1.authenticate, (0, roleMiddleware_1.requireRole)("seller"), productController_1.updateProduct);
+router.delete("/:productId", authMiddleware_1.authenticate, (0, roleMiddleware_1.requireRole)("seller"), productController_1.deleteProduct);
+exports.default = router;
