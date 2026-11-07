@@ -18,6 +18,8 @@ import {
 
 import { supabase } from "@/lib/supabase/client";
 
+import OrderStatusTimeline from "@/app/component/OrderStatusTimeline";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 type Product = {
@@ -336,6 +338,11 @@ export default function OrdersPage() {
                           {formatStatus(order.status)}
                         </span>
                       </div>
+                    </div>
+
+                    {/* Order Status Timeline */}
+                    <div className="border-b border-gray-200 px-5 py-6">
+                      <OrderStatusTimeline status={order.status} />
                     </div>
 
                     <div className="grid gap-6 p-5 md:grid-cols-[1fr_220px]">

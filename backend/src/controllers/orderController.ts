@@ -621,19 +621,31 @@ export const getSellerOrderHistory = async (
       .from("orders")
       .select(
         `
-          id,
-          business_id,
-          total_amount,
-          status,
-          delivery_address,
-          created_at,
-          order_items (
-            id,
-            product_id,
-            quantity,
-            price
-          )
-        `,
+  id,
+  business_id,
+  total_amount,
+  status,
+  delivery_address,
+  created_at,
+
+  businesses (
+    id,
+    name
+  ),
+
+  order_items (
+    id,
+    product_id,
+    quantity,
+    price,
+
+    products (
+      id,
+      name,
+      image_url
+    )
+  )
+`,
         { count: "exact" },
       )
       .in("business_id", businessIds)

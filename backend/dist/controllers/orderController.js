@@ -503,19 +503,31 @@ const getSellerOrderHistory = async (req, res) => {
         const { data: orders, error: ordersError, count, } = await supabase_1.supabase
             .from("orders")
             .select(`
-          id,
-          business_id,
-          total_amount,
-          status,
-          delivery_address,
-          created_at,
-          order_items (
-            id,
-            product_id,
-            quantity,
-            price
-          )
-        `, { count: "exact" })
+  id,
+  business_id,
+  total_amount,
+  status,
+  delivery_address,
+  created_at,
+
+  businesses (
+    id,
+    name
+  ),
+
+  order_items (
+    id,
+    product_id,
+    quantity,
+    price,
+
+    products (
+      id,
+      name,
+      image_url
+    )
+  )
+`, { count: "exact" })
             .in("business_id", businessIds)
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })

@@ -275,3 +275,65 @@ export const updateMyBusiness = async (
     });
   }
 };
+
+
+
+
+// Get dynamic dashboard statistics for the authenticated seller
+export const getSellerDashboardStats = async (
+  req: AuthenticatedRequest,
+  res: Response,
+) => {
+  try {
+    if (!req.userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    // The seller ID comes from verified authentication middleware.
+    const { data, error } = await supabase.rpc(
+      "get_seller_dashboard_stats_v1",
+      {
+        p_owner_id: req.userId,
+      },
+    );
+
+    if (error) {
+      console.error("Seller dashboard stats error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve dashboard statistics",
+      });
+    }
+
+    // PostgreSQL table-returning functions return an array of rows.
+    const stats = Array.isArray(data) ? data[0] : data;
+
+    if (!stats) {
+      return res.status(500).json({
+        success: false,
+        message: "Dashboard statistics are unavailable",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalOrders: Number(stats.total_orders ?? 0),
+        totalProducts: Number(stats.total_products ?? 0),
+        totalRevenue: Number(stats.total_revenue ?? 0),
+        pendingOrders: Number(stats.pending_orders ?? 0),
+      },
+    });
+  } catch (error) {
+    console.error("Get seller dashboard stats error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
