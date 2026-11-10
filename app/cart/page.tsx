@@ -112,11 +112,19 @@ export default function CartPage() {
                   {/* Product Image */}
                   <div className="relative h-36 w-full shrink-0 bg-[#F5F5F5] sm:w-36">
                     {item.image_url ? (
+                      // <Image
+                      //   src={item.image_url}
+                      //   alt={item.name}
+                      //   fill
+                      //   sizes="144px"
+                      //   className="object-cover"
+                      // />
                       <Image
                         src={item.image_url}
                         alt={item.name}
                         fill
                         sizes="144px"
+                        unoptimized
                         className="object-cover"
                       />
                     ) : (

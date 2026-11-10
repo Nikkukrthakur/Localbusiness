@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   LoaderCircle,
+  CheckCircle2,
 } from "lucide-react";
 
 import { useCart } from "../context/CartContext";
@@ -16,11 +17,114 @@ import { supabase } from "@/lib/supabase/client";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
-type CreatedOrder = {
-  orderId: string;
-  businessId: string;
-  totalAmount: number;
-};
+const RAZORPAY_SCRIPT = "https://checkout.razorpay.com/v1/checkout.js";
+
+interface RazorpaySuccessResponse {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  notes?: Record<string, string>;
+  theme?: {
+    color: string;
+  };
+  handler: (response: RazorpaySuccessResponse) => void;
+  modal?: {
+    ondismiss?: () => void;
+  };
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (
+    event: string,
+    callback: (response: {
+      error?: {
+        description?: string;
+        reason?: string;
+      };
+    }) => void,
+  ) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance;
+  }
+}
+
+interface CheckoutResponse {
+  success: boolean;
+  code?: string;
+  message?: string;
+  paymentId: string;
+  razorpayOrderId: string;
+  razorpayKeyId: string;
+  amount: number;
+  currency: string;
+  expiresAt: string;
+}
+
+interface PaymentStatusResponse {
+  success: boolean;
+  paymentId: string;
+  status: string;
+  paid: boolean;
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="' + RAZORPAY_SCRIPT + '"]',
+    );
+
+    if (existingScript) {
+      existingScript.addEventListener("load", () =>
+        resolve(Boolean(window.Razorpay)),
+      );
+      existingScript.addEventListener("error", () => resolve(false));
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = RAZORPAY_SCRIPT;
+    script.async = true;
+
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+
+    document.body.appendChild(script);
+  });
+}
+
+function getIdempotencyKey(fingerprint: string): string {
+  const storageKey = `locallink_checkout_${fingerprint}`;
+
+  const existingKey = sessionStorage.getItem(storageKey);
+
+  if (existingKey) {
+    return existingKey;
+  }
+
+  const newKey = crypto.randomUUID();
+
+  sessionStorage.setItem(storageKey, newKey);
+
+  return newKey;
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -31,7 +135,7 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
-  const [createdOrders, setCreatedOrders] = useState<CreatedOrder[]>([]);
+  const [confirmationPending, setConfirmationPending] = useState(false);
 
   const groupedItems = items.reduce<Record<string, typeof items>>(
     (groups, item) => {
@@ -47,13 +151,86 @@ export default function CheckoutPage() {
 
   const businessCount = Object.keys(groupedItems).length;
 
+  const verifyPaymentStatus = async (
+    paymentId: string,
+    accessToken: string,
+    fingerprint: string,
+  ) => {
+    const maxAttempts = 15;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const response = await fetch(
+          `${API_URL}/api/payments/status/${encodeURIComponent(paymentId)}`,
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+            cache: "no-store",
+          },
+        );
+
+        const result = (await response.json()) as PaymentStatusResponse;
+
+        if (response.ok && result.success && result.paid) {
+          // Only clear the cart after the database confirms payment.
+          items.forEach((item) => removeItem(item.id));
+
+          sessionStorage.removeItem(`locallink_checkout_${fingerprint}`);
+
+          setConfirmationPending(false);
+          setSuccessMessage(
+            "Payment confirmed! Your LocalLink orders have been placed.",
+          );
+
+          setError("");
+          setLoading(false);
+
+          return true;
+        }
+
+        if (
+          response.ok &&
+          ["failed", "expired", "refunded"].includes(result.status)
+        ) {
+          setError(
+            `Payment status: ${result.status}. Your cart has been preserved. Please review before trying again.`,
+          );
+
+          setConfirmationPending(false);
+          setLoading(false);
+
+          return false;
+        }
+      } catch (verificationError) {
+        console.error(
+          "Payment status verification attempt failed:",
+          verificationError,
+        );
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+
+    setConfirmationPending(true);
+    setLoading(false);
+
+    setError(
+      "Your payment was submitted, but confirmation is still pending. Your cart has been preserved. Please check payment status again shortly. Do not make another payment.",
+    );
+
+    return false;
+  };
+
   const handlePlaceOrder = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (loading) return;
+    if (loading || items.length === 0) return;
 
     setError("");
     setSuccessMessage("");
+    setConfirmationPending(false);
 
     const address = deliveryAddress.trim();
 
@@ -70,7 +247,7 @@ export default function CheckoutPage() {
     setLoading(true);
 
     try {
-      // Get the current authenticated Supabase session.
+      // 1. Verify authenticated customer session.
       const {
         data: { session },
         error: sessionError,
@@ -85,72 +262,133 @@ export default function CheckoutPage() {
         return;
       }
 
-      const successfulOrders: CreatedOrder[] = [];
-      const successfulProductIds: string[] = [];
-      const failedBusinesses: string[] = [];
-
-      // Create one order for each business.
-      for (const [businessId, businessItems] of Object.entries(groupedItems)) {
-        try {
-          const response = await fetch(`${API_URL}/api/orders`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${session.access_token}`,
-            },
-            body: JSON.stringify({
-              businessId,
-              items: businessItems.map((item) => ({
-                productId: item.id,
-                quantity: item.quantity,
-              })),
-              deliveryAddress: address,
-            }),
-          });
-
-          const result = await response.json().catch(() => null);
-
-          if (!response.ok || !result?.success) {
-            throw new Error(
-              result?.message ||
-                `Order failed for ${businessItems[0]?.business_name || "a seller"}.`,
-            );
-          }
-
-          successfulOrders.push({
-            orderId: result.order?.id ?? result.orderId,
-            businessId,
-            totalAmount: Number(
-              result.order?.totalAmount ?? result.totalAmount ?? 0,
-            ),
-          });
-
-          successfulProductIds.push(...businessItems.map((item) => item.id));
-        } catch (orderError) {
-          console.error(`Order failed for business ${businessId}:`, orderError);
-          failedBusinesses.push(businessId);
-        }
-      }
-
-      // Remove only products belonging to successfully created orders.
-      successfulProductIds.forEach((productId) => {
-        removeItem(productId);
+      // 2. Create a stable idempotency key for this cart and address.
+      const fingerprint = JSON.stringify({
+        items: items
+          .map((item) => ({
+            productId: item.id,
+            quantity: item.quantity,
+          }))
+          .sort((a, b) => a.productId.localeCompare(b.productId)),
+        deliveryAddress: address,
       });
 
-      setCreatedOrders(successfulOrders);
+      const idempotencyKey = getIdempotencyKey(fingerprint);
 
-      if (successfulOrders.length > 0 && failedBusinesses.length === 0) {
-        setSuccessMessage("Your order has been placed successfully!");
-        setDeliveryAddress("");
-      } else if (successfulOrders.length > 0) {
-        setError(
-          `${successfulOrders.length} order(s) placed successfully. ${failedBusinesses.length} seller order(s) failed. Your remaining items are still in your cart.`,
-        );
-      } else {
-        setError(
-          "We couldn't place your order. Please check your stock and try again.",
+      // 3. Load Razorpay Checkout.
+      const scriptLoaded = await loadRazorpayScript();
+
+      if (!scriptLoaded || !window.Razorpay) {
+        throw new Error(
+          "Unable to load Razorpay Checkout. Please check your internet connection and try again.",
         );
       }
+
+      // 4. Create ONE checkout for the complete multi-seller cart.
+      const response = await fetch(`${API_URL}/api/payments/checkout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+          "X-Idempotency-Key": idempotencyKey,
+        },
+        body: JSON.stringify({
+          items: items.map((item) => ({
+            productId: item.id,
+            quantity: item.quantity,
+          })),
+          deliveryAddress: address,
+        }),
+      });
+
+      const result = (await response.json()) as CheckoutResponse;
+
+      if (!response.ok || !result.success) {
+        if (result.code === "CHECKOUT_EXPIRED") {
+          // Remove only the expired checkout's idempotency key.
+          // The next click will generate a new key.
+          sessionStorage.removeItem(`locallink_checkout_${fingerprint}`);
+
+          throw new Error(
+            "Your previous checkout expired and inventory has been released. Please click Pay again to start a fresh checkout.",
+          );
+        }
+
+        throw new Error(result.message || "Unable to create payment checkout.");
+      }
+
+      // 5. Validate the important gateway response fields.
+      if (
+        !result.paymentId ||
+        !result.razorpayOrderId ||
+        !result.razorpayKeyId ||
+        !Number.isSafeInteger(result.amount) ||
+        result.amount <= 0 ||
+        result.currency !== "INR"
+      ) {
+        throw new Error(
+          "The payment server returned invalid checkout details.",
+        );
+      }
+
+      // 6. Open Razorpay Checkout.
+      const options: RazorpayOptions = {
+        key: result.razorpayKeyId,
+        amount: result.amount,
+        currency: result.currency,
+        name: "LocalLink",
+        description: "Payment for your local business orders",
+        order_id: result.razorpayOrderId,
+        notes: {
+          localLinkPaymentId: result.paymentId,
+        },
+        theme: {
+          color: "#000000",
+        },
+
+        handler: async (paymentResponse) => {
+          // The browser callback is not proof of final payment.
+          if (paymentResponse.razorpay_order_id !== result.razorpayOrderId) {
+            setError(
+              "Payment response did not match this checkout. Please contact support.",
+            );
+            setLoading(false);
+            return;
+          }
+
+          setLoading(true);
+          setError("Payment received. Verifying with LocalLink...");
+
+          await verifyPaymentStatus(
+            result.paymentId,
+            session.access_token,
+            fingerprint,
+          );
+        },
+
+        modal: {
+          ondismiss: () => {
+            setLoading(false);
+            setError(
+              "Payment window closed. Your cart has been preserved. You can try checkout again.",
+            );
+          },
+        },
+      };
+
+      const razorpay = new window.Razorpay(options);
+
+      razorpay.on("payment.failed", (failure) => {
+        console.error("Razorpay payment failed:", failure.error);
+
+        setLoading(false);
+        setError(
+          failure.error?.description ||
+            "Payment failed. Your cart has been preserved. You can try again.",
+        );
+      });
+
+      razorpay.open();
     } catch (checkoutError) {
       console.error("Checkout failed:", checkoutError);
 
@@ -159,7 +397,7 @@ export default function CheckoutPage() {
           ? checkoutError.message
           : "Something went wrong. Please try again.",
       );
-    } finally {
+
       setLoading(false);
     }
   };
@@ -175,7 +413,7 @@ export default function CheckoutPage() {
     );
   }
 
-  if (items.length === 0 && createdOrders.length === 0) {
+  if (items.length === 0 && !successMessage) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-white px-6">
         <div className="max-w-md text-center">
@@ -224,25 +462,27 @@ export default function CheckoutPage() {
         {successMessage && (
           <div
             role="status"
-            className="mt-8 border border-green-200 bg-green-50 p-5"
+            className="mt-8 border border-gray-200 bg-gray-50 p-6"
           >
-            <h2 className="font-semibold text-green-800">{successMessage}</h2>
+            <CheckCircle2 size={30} className="text-black" />
 
-            <p className="mt-2 text-sm text-green-700">
-              {createdOrders.length} order(s) created successfully.
+            <h2 className="mt-3 text-lg font-semibold">{successMessage}</h2>
+
+            <p className="mt-2 text-sm text-gray-600">
+              Your payment has been confirmed by LocalLink. Your seller orders
+              are linked to the same payment.
             </p>
-
-            {createdOrders.map((order) => (
-              <p key={order.orderId} className="mt-2 text-xs text-green-800">
-                Order ID: {order.orderId}
-              </p>
-            ))}
 
             <Link
               href="/"
-              className="mt-4 inline-block text-sm font-semibold text-green-900 underline"
+              className="mt-5 inline-flex items-center justify-center
+             bg-black px-6 py-3 text-sm font-semibold
+             !text-white no-underline
+             hover:bg-gray-800 hover:!text-white
+             focus-visible:outline-2 focus-visible:outline-offset-2
+             focus-visible:outline-black"
             >
-              Continue shopping
+              <span className="!text-white">Continue shopping</span>
             </Link>
           </div>
         )}
@@ -250,7 +490,11 @@ export default function CheckoutPage() {
         {error && (
           <div
             role="alert"
-            className="mt-6 border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+            className={`mt-6 border p-4 text-sm ${
+              confirmationPending
+                ? "border-amber-300 bg-amber-50 text-amber-900"
+                : "border-red-200 bg-red-50 text-red-700"
+            }`}
           >
             {error}
           </div>
@@ -305,7 +549,8 @@ export default function CheckoutPage() {
                 <h2 className="text-lg font-semibold">Order Items</h2>
 
                 <p className="mt-1 text-sm text-gray-500">
-                  Your order will be separated by seller.
+                  Your order will be separated by seller, with one combined
+                  payment.
                 </p>
               </div>
 
@@ -346,7 +591,7 @@ export default function CheckoutPage() {
               </div>
             </section>
 
-            {/* Summary */}
+            {/* Order Summary */}
             <aside className="h-fit border border-gray-200 p-6">
               <h2 className="text-lg font-semibold">Order Summary</h2>
 
@@ -373,8 +618,8 @@ export default function CheckoutPage() {
                   </div>
 
                   <p className="mt-2 text-xs leading-5 text-gray-400">
-                    Final prices and stock availability are verified by the
-                    server. Delivery fees are not included.
+                    The backend independently verifies product prices and stock.
+                    Delivery fees are not included.
                   </p>
                 </div>
               </div>
@@ -387,10 +632,10 @@ export default function CheckoutPage() {
                 {loading ? (
                   <>
                     <LoaderCircle size={17} className="animate-spin" />
-                    Placing order...
+                    Processing payment...
                   </>
                 ) : (
-                  "Place Order"
+                  "Pay with Razorpay"
                 )}
               </button>
 
@@ -398,8 +643,8 @@ export default function CheckoutPage() {
                 <ShieldCheck size={19} className="shrink-0 text-gray-600" />
 
                 <p className="text-xs leading-5 text-gray-500">
-                  Your order is securely processed by LocalLink. Payment
-                  collection is not enabled yet.
+                  Secure payment through Razorpay. Your cart is preserved until
+                  LocalLink confirms payment.
                 </p>
               </div>
             </aside>

@@ -16,6 +16,8 @@ const productRoute_1 = __importDefault(require("./routes/productRoute"));
 const inventoryRoute_1 = __importDefault(require("./routes/inventoryRoute"));
 const locationRoute_1 = __importDefault(require("./routes/locationRoute"));
 const orderRoute_1 = __importDefault(require("./routes/orderRoute"));
+const paymentRoute_1 = __importDefault(require("./routes/paymentRoute"));
+const paymentWebhookRoute_1 = __importDefault(require("./routes/paymentWebhookRoute"));
 const app = (0, express_1.default)();
 // app.use(cors());
 const allowedOrigins = new Set(["http://localhost:3000"]);
@@ -28,8 +30,15 @@ app.use((0, cors_1.default)({
         return callback(new Error("Origin not allowed by CORS"));
     },
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-Idempotency-Key",
+        "X-Razorpay-Signature",
+        "X-Razorpay-Event-Id",
+    ],
 }));
+app.use("/api/payments", paymentWebhookRoute_1.default);
 app.use(express_1.default.json({ limit: "100kb" }));
 // app.use("/api/test", testRoute);
 if (process.env.NODE_ENV !== "production") {
@@ -44,9 +53,11 @@ app.use("/api/products", productRoute_1.default);
 app.use("/api/inventory", inventoryRoute_1.default);
 app.use("/api/location", locationRoute_1.default);
 app.use("/api/orders", orderRoute_1.default);
+app.use("/api/payments", paymentRoute_1.default);
 app.get("/", (req, res) => {
     res.json({
-        message: "LocalKart API is running",
+        success: true,
+        message: "LocalLink API is running",
     });
 });
 app.use((err, req, res, next) => {

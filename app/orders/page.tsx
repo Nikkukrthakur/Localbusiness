@@ -453,6 +453,15 @@ export default function OrdersPage() {
                           </p>
                         </div>
 
+                        <Link
+                          href={`/orders/${order.id}`}
+                          style={{ color: "#ffffff" }}
+                          className="mt-4 inline-flex items-center justify-center gap-2 rounded-md bg-black px-4 py-3 text-sm font-semibold transition hover:bg-gray-800"
+                        >
+                          <Package size={16} style={{ color: "#ffffff" }} />
+                          <span style={{ color: "#ffffff" }}>Track Order</span>
+                        </Link>
+
                         {!isCancelled && (
                           <button
                             type="button"

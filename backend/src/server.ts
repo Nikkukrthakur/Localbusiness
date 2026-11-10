@@ -12,6 +12,8 @@ import productRoute from "./routes/productRoute";
 import inventoryRoute from "./routes/inventoryRoute";
 import locationRoute from "./routes/locationRoute";
 import orderRoutes from "./routes/orderRoute";
+import paymentRoute from "./routes/paymentRoute";
+import paymentWebhookRoute from "./routes/paymentWebhookRoute";
 
 const app = express();
 
@@ -30,9 +32,17 @@ app.use(
       return callback(new Error("Origin not allowed by CORS"));
     },
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Idempotency-Key",
+      "X-Razorpay-Signature",
+      "X-Razorpay-Event-Id",
+    ],
   }),
 );
+
+app.use("/api/payments", paymentWebhookRoute);
 
 app.use(express.json({ limit: "100kb" }));
 
@@ -50,9 +60,12 @@ app.use("/api/inventory", inventoryRoute);
 app.use("/api/location", locationRoute);
 app.use("/api/orders", orderRoutes);
 
+app.use("/api/payments", paymentRoute);
+
 app.get("/", (req, res) => {
   res.json({
-    message: "LocalKart API is running",
+    success: true,
+    message: "LocalLink API is running",
   });
 });
 

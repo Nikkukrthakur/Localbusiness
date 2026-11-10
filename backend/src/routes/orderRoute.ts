@@ -5,23 +5,29 @@ import {
   updateOrderStatus,
   getSellerOrderHistory,
   getCustomerOrderHistory,
+  getCustomerOrderById,
 } from "../controllers/orderController";
+
 import { authenticate } from "../middleware/authMiddleware";
 
 const router = Router();
 
-// Place an order; authentication is required.
+// Create order (legacy non-payment endpoint).
 router.post("/", authenticate, createOrder);
 
-// Get order history for the authenticated seller.
+// Seller order history.
 router.get("/seller", authenticate, getSellerOrderHistory);
 
+// Customer order history.
 router.get("/my-orders", authenticate, getCustomerOrderHistory);
 
-// Update order status; authentication is required.
+// Customer order details and tracking.
+router.get("/:orderId", authenticate, getCustomerOrderById);
+
+// Update order status.
 router.patch("/:orderId/status", authenticate, updateOrderStatus);
 
-// Cancel an order; authentication is required.
+// Cancel order.
 router.patch("/:orderId/cancel", authenticate, cancelOrder);
 
 export default router;

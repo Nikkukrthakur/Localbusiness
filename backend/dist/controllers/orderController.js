@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getCustomerOrderHistory = exports.getSellerOrderHistory = exports.updateOrderStatus = exports.cancelOrder = exports.createOrder = void 0;
+exports.getCustomerOrderById = exports.getCustomerOrderHistory = exports.getSellerOrderHistory = exports.updateOrderStatus = exports.cancelOrder = exports.createOrder = void 0;
 const supabase_1 = require("../config/supabase");
 // create order
 const createOrder = async (req, res) => {
@@ -706,3 +706,102 @@ const getCustomerOrderHistory = async (req, res) => {
     }
 };
 exports.getCustomerOrderHistory = getCustomerOrderHistory;
+const getCustomerOrderById = async (req, res) => {
+    try {
+        if (!req.userId) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication required",
+            });
+        }
+        const { orderId } = req.params;
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (typeof orderId !== "string" || !uuidRegex.test(orderId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid order ID",
+            });
+        }
+        // Verify customer role.
+        const { data: profile, error: profileError } = await supabase_1.supabase
+            .from("users")
+            .select("role")
+            .eq("id", req.userId)
+            .maybeSingle();
+        if (profileError) {
+            console.error("Customer role lookup failed:", profileError);
+            return res.status(500).json({
+                success: false,
+                message: "Unable to verify account permissions",
+            });
+        }
+        if (!profile || profile.role !== "customer") {
+            return res.status(403).json({
+                success: false,
+                message: "Only customers can view customer orders",
+            });
+        }
+        // Fetch only the order owned by the authenticated customer.
+        const { data: order, error: orderError } = await supabase_1.supabase
+            .from("orders")
+            .select(`
+        id,
+        business_id,
+        total_amount,
+        status,
+        delivery_address,
+        created_at,
+
+        businesses (
+          id,
+          name
+        ),
+
+        order_items (
+          id,
+          product_id,
+          quantity,
+          price,
+          created_at,
+
+          products (
+            id,
+            name,
+            image_url
+          )
+        )
+      `)
+            .eq("id", orderId)
+            .eq("customer_id", req.userId)
+            .maybeSingle();
+        if (orderError) {
+            console.error("Customer order details query failed:", {
+                code: orderError.code,
+                message: orderError.message,
+            });
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load order details",
+            });
+        }
+        // Do not reveal whether another customer's order exists.
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: "Order not found",
+            });
+        }
+        return res.status(200).json({
+            success: true,
+            order,
+        });
+    }
+    catch (error) {
+        console.error("Get customer order details error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error",
+        });
+    }
+};
+exports.getCustomerOrderById = getCustomerOrderById;

@@ -116,10 +116,13 @@ export default function SellerOrdersPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
+  // const fetchOrders = useCallback(async () => {
+  //   setLoading(true);
+  //   setError("");
+  //   setSuccessMessage("");
   const fetchOrders = useCallback(async () => {
     setLoading(true);
     setError("");
-    setSuccessMessage("");
 
     try {
       const {

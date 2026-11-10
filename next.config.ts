@@ -1,11 +1,3 @@
-// import type { NextConfig } from "next";
-
-// const nextConfig: NextConfig = {
-//   /* config options here */
-// };
-
-// export default nextConfig;
-
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -15,6 +7,11 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "t4.ftcdn.net",
         pathname: "/**",
+      },
+      {
+        protocol: "https",
+        hostname: "ynkzvimoczxgeeqeuihp.supabase.co",
+        pathname: "/storage/v1/object/**",
       },
     ],
   },
